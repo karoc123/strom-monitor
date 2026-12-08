@@ -52,18 +52,20 @@ class FakeVictronBleClient extends VictronBleClient {
   bool startListeningCalled = false;
   String? targetMac;
   String? encryptionKey;
+  VictronTarget? dcDcTarget;
   bool? forceRestart;
   bool stopListeningCalled = false;
 
   @override
   Future<void> startListening({
-    required String targetMac,
-    required String encryptionKey,
+    VictronTarget? solar,
+    VictronTarget? dcDc,
     bool forceRestart = false,
   }) async {
     startListeningCalled = true;
-    this.targetMac = targetMac;
-    this.encryptionKey = encryptionKey;
+    targetMac = solar?.mac;
+    encryptionKey = solar?.encryptionKey;
+    dcDcTarget = dcDc;
     this.forceRestart = forceRestart;
   }
 
@@ -174,6 +176,27 @@ void main() {
         expect(fakeBleClient.startPollingCalled, isTrue);
       },
     );
+
+    test('listens for a DC-DC charger even without a solar charger', () async {
+      final coordinator = BleLifecycleCoordinator(
+        bleClient: fakeBleClient,
+        victronClient: fakeVictronClient,
+        getSettings: () => const AppSettings(
+          dcDcDeviceMac: 'AA:BB:CC:00:00:01',
+          dcDcEncryptionKey: '00112233445566778899aabbccddeeff',
+        ),
+      );
+
+      await coordinator.onAppResumed();
+
+      expect(fakeVictronClient.startListeningCalled, isTrue);
+      expect(fakeVictronClient.targetMac, isNull);
+      expect(fakeVictronClient.dcDcTarget?.mac, 'AA:BB:CC:00:00:01');
+      expect(
+        fakeVictronClient.dcDcTarget?.encryptionKey,
+        '00112233445566778899aabbccddeeff',
+      );
+    });
 
     test('does nothing when no devices are configured in settings', () async {
       final coordinator = BleLifecycleCoordinator(

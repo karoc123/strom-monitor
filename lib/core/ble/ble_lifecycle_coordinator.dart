@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../../features/settings/domain/app_settings.dart';
 import 'ble_client.dart';
 import 'victron_ble_client.dart';
+import 'victron_targets.dart';
 
 /// Coordinates Bluetooth Low Energy foreground connection lifecycles based on
 /// application lifecycle events (resumed, paused).
@@ -27,11 +28,11 @@ class BleLifecycleCoordinator {
   Future<void> onAppResumed() async {
     final settings = getSettings();
 
-    // 1. Victron Solar Charger (Instant Readout scan)
-    if (settings.hasVictronDevice) {
+    // 1. Victron solar charger and DC-DC charger (Instant Readout scan)
+    if (settings.hasVictronDevice || settings.hasDcDcDevice) {
       await victronClient.startListening(
-        targetMac: settings.victronDeviceMac!,
-        encryptionKey: settings.victronEncryptionKey!,
+        solar: settings.solarTarget,
+        dcDc: settings.dcDcTarget,
         forceRestart: true,
       );
     }

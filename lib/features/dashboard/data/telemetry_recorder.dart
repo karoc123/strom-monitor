@@ -1,6 +1,7 @@
 import '../../../core/ble/ble_client.dart';
 import '../../../core/database/models/battery_reading.dart';
 import '../../../core/database/reading_dao.dart';
+import '../../../core/protocol/victron/victron_dcdc_data.dart';
 import '../../../core/protocol/victron/victron_mppt_data.dart';
 
 /// Handles throttled recording of live BLE telemetry snapshots to SQLite.
@@ -28,6 +29,7 @@ class TelemetryRecorder {
   Future<bool> processTelemetry({
     BatterySnapshot? batterySnapshot,
     VictronMpptData? solarData,
+    VictronDcDcData? dcDcData,
     DateTime? referenceTime,
   }) async {
     final now = referenceTime ?? DateTime.now();
@@ -45,10 +47,21 @@ class TelemetryRecorder {
         solarRefTime.difference(solarData.timestamp).abs() > maxStaleDuration;
     final validSolar = isSolarStale ? null : solarData;
 
-    if (validSnapshot == null && validSolar == null) return false;
+    final isDcDcStale =
+        dcDcData != null &&
+        solarRefTime.difference(dcDcData.timestamp).abs() > maxStaleDuration;
+    final validDcDc = isDcDcStale ? null : dcDcData;
 
-    final timestamp = (validSnapshot?.timestamp ?? validSolar?.timestamp ?? now)
-        .millisecondsSinceEpoch;
+    if (validSnapshot == null && validSolar == null && validDcDc == null) {
+      return false;
+    }
+
+    final timestamp =
+        (validSnapshot?.timestamp ??
+                validSolar?.timestamp ??
+                validDcDc?.timestamp ??
+                now)
+            .millisecondsSinceEpoch;
 
     final info = validSnapshot?.basicInfo;
     final cells = validSnapshot?.cellVoltages ?? const [];
@@ -56,7 +69,11 @@ class TelemetryRecorder {
     final candidate = BatteryReading(
       timestamp: timestamp,
       soc: info?.soc ?? 0,
-      voltage: info?.voltage ?? (validSolar?.batteryVoltage ?? 0.0),
+      voltage:
+          info?.voltage ??
+          validSolar?.batteryVoltage ??
+          validDcDc?.outputVoltage ??
+          0.0,
       current: info?.current ?? 0.0,
       power: info?.power ?? 0.0,
       cellVoltage1: cells.isNotEmpty ? cells[0] : null,
@@ -71,6 +88,10 @@ class TelemetryRecorder {
       solarVoltage: validSolar?.batteryVoltage,
       solarCurrent: validSolar?.batteryCurrent,
       solarState: validSolar?.rawState,
+      dcDcState: validDcDc?.rawState,
+      dcDcInputVoltage: validDcDc?.inputVoltage,
+      dcDcOutputVoltage: validDcDc?.outputVoltage,
+      dcDcOutputCurrent: validDcDc?.outputCurrent,
     );
 
     if (_shouldRecord(candidate)) {
@@ -86,11 +107,13 @@ class TelemetryRecorder {
   Future<bool> processSnapshot(
     BatterySnapshot snapshot, {
     VictronMpptData? solarData,
+    VictronDcDcData? dcDcData,
     DateTime? referenceTime,
   }) {
     return processTelemetry(
       batterySnapshot: snapshot,
       solarData: solarData,
+      dcDcData: dcDcData,
       referenceTime: referenceTime ?? snapshot.timestamp,
     );
   }
@@ -125,6 +148,12 @@ class TelemetryRecorder {
         return true;
       }
     } else if (reading.solarPower != null && last.solarPower == null) {
+      return true;
+    }
+
+    // DC-DC charger switched on or off
+    if (VictronDcDcData.isActiveState(reading.dcDcState) !=
+        VictronDcDcData.isActiveState(last.dcDcState)) {
       return true;
     }
 

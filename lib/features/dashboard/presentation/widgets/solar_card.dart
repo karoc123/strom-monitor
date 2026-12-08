@@ -344,6 +344,7 @@ class SolarCard extends StatelessWidget {
       case VictronDeviceState.floatState:
       case VictronDeviceState.storage:
       case VictronDeviceState.equalize:
+      case VictronDeviceState.powerSupply:
         return const Color(0xFF10B981); // Green
       case VictronDeviceState.lowPower:
       case VictronDeviceState.startingUp:

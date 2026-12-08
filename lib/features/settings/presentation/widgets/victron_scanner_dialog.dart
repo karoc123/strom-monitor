@@ -6,12 +6,46 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/ble/ble_device_info.dart';
 import '../../../../core/protocol/victron/victron_crypto.dart';
+import '../../../../core/protocol/victron/victron_dcdc_parser.dart';
 import '../../../../core/protocol/victron/victron_mppt_parser.dart';
 import '../../../../core/providers/ble_provider.dart';
 import '../../../../core/providers/settings_provider.dart';
 
+/// The kind of Victron device a [VictronScannerDialog] pairs.
+enum VictronDeviceKind {
+  solarCharger(
+    title: 'Pair Victron MPPT',
+    hint: 'Select your Victron SmartSolar or BlueSolar MPPT charge controller.',
+    icon: Icons.solar_power,
+    color: Color(0xFFF59E0B),
+  ),
+  dcDcCharger(
+    title: 'Pair DC-DC Charger',
+    hint: 'Select your Victron Orion-Tr Smart or Orion XS DC-DC charger.',
+    icon: Icons.bolt,
+    color: Color(0xFF06B6D4),
+  );
+
+  final String title;
+  final String hint;
+  final IconData icon;
+  final Color color;
+
+  const VictronDeviceKind({
+    required this.title,
+    required this.hint,
+    required this.icon,
+    required this.color,
+  });
+}
+
 class VictronScannerDialog extends ConsumerStatefulWidget {
-  const VictronScannerDialog({super.key});
+  final VictronDeviceKind kind;
+
+  const VictronScannerDialog({
+    super.key,
+    this.kind = VictronDeviceKind.solarCharger,
+  });
 
   @override
   ConsumerState<VictronScannerDialog> createState() =>
@@ -48,7 +82,7 @@ class _VictronScannerDialogState extends ConsumerState<VictronScannerDialog> {
               children: [
                 Text(
                   _selectedDevice == null
-                      ? 'Pair Victron MPPT'
+                      ? widget.kind.title
                       : 'Configure Encryption Key',
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontWeight: FontWeight.bold,
@@ -65,7 +99,7 @@ class _VictronScannerDialogState extends ConsumerState<VictronScannerDialog> {
             const SizedBox(height: 8),
             if (_selectedDevice == null) ...[
               Text(
-                'Select your Victron SmartSolar or BlueSolar MPPT charge controller.',
+                widget.kind.hint,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -126,9 +160,9 @@ class _VictronScannerDialogState extends ConsumerState<VictronScannerDialog> {
 
               return ListTile(
                 leading: Icon(
-                  isCandidate ? Icons.solar_power : Icons.bluetooth,
+                  isCandidate ? widget.kind.icon : Icons.bluetooth,
                   color: isCandidate
-                      ? const Color(0xFFF59E0B)
+                      ? widget.kind.color
                       : theme.colorScheme.primary,
                 ),
                 title: Row(
@@ -214,7 +248,7 @@ class _VictronScannerDialogState extends ConsumerState<VictronScannerDialog> {
           ),
           child: Row(
             children: [
-              const Icon(Icons.solar_power, color: Color(0xFFF59E0B)),
+              Icon(widget.kind.icon, color: widget.kind.color),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -344,12 +378,7 @@ class _VictronScannerDialogState extends ConsumerState<VictronScannerDialog> {
     // Test decryption against device manufacturer data if available
     if (dev.manufacturerData.isNotEmpty &&
         dev.manufacturerData.containsKey(0x02E1)) {
-      final mpptData = VictronMpptParser.parseAdvertisement(
-        manufacturerData: dev.manufacturerData,
-        encryptionKeyHex: rawKey,
-      );
-
-      if (mpptData != null) {
+      if (_canDecode(dev.manufacturerData, rawKey)) {
         await _saveDevice(dev, rawKey);
         return;
       }
@@ -369,11 +398,7 @@ class _VictronScannerDialogState extends ConsumerState<VictronScannerDialog> {
         for (final r in results) {
           if (r.device.remoteId.str == dev.id &&
               r.advertisementData.manufacturerData.containsKey(0x02E1)) {
-            final mpptData = VictronMpptParser.parseAdvertisement(
-              manufacturerData: r.advertisementData.manufacturerData,
-              encryptionKeyHex: rawKey,
-            );
-            if (mpptData != null) {
+            if (_canDecode(r.advertisementData.manufacturerData, rawKey)) {
               validated = true;
             }
           }
@@ -400,10 +425,40 @@ class _VictronScannerDialogState extends ConsumerState<VictronScannerDialog> {
     }
   }
 
+  /// Whether [key] decrypts an advertisement of the device kind being paired.
+  bool _canDecode(Map<int, List<int>> manufacturerData, String key) {
+    switch (widget.kind) {
+      case VictronDeviceKind.solarCharger:
+        return VictronMpptParser.parseAdvertisement(
+              manufacturerData: manufacturerData,
+              encryptionKeyHex: key,
+            ) !=
+            null;
+      case VictronDeviceKind.dcDcCharger:
+        return VictronDcDcParser.parseAdvertisement(
+              manufacturerData: manufacturerData,
+              encryptionKeyHex: key,
+            ) !=
+            null;
+    }
+  }
+
   Future<void> _saveDevice(BleDeviceInfo dev, String key) async {
-    await ref
-        .read(settingsProvider.notifier)
-        .setVictronDevice(mac: dev.id, name: dev.name, encryptionKey: key);
+    final notifier = ref.read(settingsProvider.notifier);
+    switch (widget.kind) {
+      case VictronDeviceKind.solarCharger:
+        await notifier.setVictronDevice(
+          mac: dev.id,
+          name: dev.name,
+          encryptionKey: key,
+        );
+      case VictronDeviceKind.dcDcCharger:
+        await notifier.setDcDcDevice(
+          mac: dev.id,
+          name: dev.name,
+          encryptionKey: key,
+        );
+    }
 
     if (mounted) {
       setState(() {

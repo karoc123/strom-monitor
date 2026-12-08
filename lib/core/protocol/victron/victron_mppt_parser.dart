@@ -1,12 +1,12 @@
 import 'dart:typed_data';
 
-import 'victron_crypto.dart';
+import 'victron_advertisement.dart';
 import 'victron_mppt_data.dart';
 
 /// Parser for Victron SmartSolar MPPT BLE Instant Readout advertisements.
 class VictronMpptParser {
-  static const int victronManufacturerId = 0x02E1; // 737
-  static const int prefixByte = 0x10;
+  static const int victronManufacturerId = VictronAdvertisement.manufacturerId;
+  static const int prefixByte = VictronAdvertisement.prefixByte;
   static const int recordTypeSolarCharger = 0x01;
 
   /// Checks if the manufacturer data contains a Victron Solar Charger advertisement.
@@ -27,44 +27,18 @@ class VictronMpptParser {
     required String encryptionKeyHex,
     DateTime? timestamp,
   }) {
-    final keyBytes = VictronCrypto.parseHexKey(encryptionKeyHex);
-    if (keyBytes == null) return null;
-
-    final rawBytes = manufacturerData[victronManufacturerId];
-    if (rawBytes == null || rawBytes.length < 18) {
-      // Need at least 8 header bytes + 10 decrypted payload bytes
+    if (VictronAdvertisement.recordTypeOf(manufacturerData) !=
+        recordTypeSolarCharger) {
       return null;
     }
 
-    // Check prefix
-    if (rawBytes[0] != prefixByte) return null;
+    final record = VictronAdvertisement.decrypt(
+      manufacturerData: manufacturerData,
+      encryptionKeyHex: encryptionKeyHex,
+    );
+    if (record == null) return null;
 
-    // Check record type (0x01 = Solar Charger)
-    if (rawBytes[4] != recordTypeSolarCharger) return null;
-
-    // Validate key check byte (Byte 7 must equal keyBytes[0])
-    final keyCheckByte = rawBytes[7];
-    if (keyCheckByte != keyBytes[0]) {
-      return null;
-    }
-
-    // Nonce (Bytes 5-6, little-endian)
-    final nonce = rawBytes[5] | (rawBytes[6] << 8);
-
-    // Encrypted payload starts at Byte 8
-    final encryptedPayload = Uint8List.fromList(rawBytes.sublist(8));
-
-    try {
-      final decrypted = VictronCrypto.decryptPayload(
-        key: keyBytes,
-        nonce: nonce,
-        encryptedData: encryptedPayload,
-      );
-
-      return parseDecryptedPayload(decrypted, timestamp: timestamp);
-    } catch (_) {
-      return null;
-    }
+    return parseDecryptedPayload(record.payload, timestamp: timestamp);
   }
 
   /// Parses the decrypted binary payload into a [VictronMpptData] entity.

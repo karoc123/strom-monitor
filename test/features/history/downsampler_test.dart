@@ -61,4 +61,49 @@ void main() {
       expect(downsampled, isEmpty);
     });
   });
+
+  group('Downsampler DC-DC charger', () {
+    BatteryReading reading(int index, {int? dcDcState, double? inputVoltage}) {
+      return BatteryReading(
+        timestamp: index * 1000,
+        soc: 80,
+        voltage: 13.3,
+        current: 0,
+        power: 0,
+        dcDcState: dcDcState,
+        dcDcInputVoltage: inputVoltage,
+      );
+    }
+
+    test('averages voltages and keeps a charging state within a bucket', () {
+      final readings = [
+        reading(0, dcDcState: 0, inputVoltage: 12.0),
+        reading(1, dcDcState: 3, inputVoltage: 14.0),
+        reading(2, dcDcState: 0, inputVoltage: 13.0),
+        reading(3, dcDcState: 0, inputVoltage: 12.6),
+        reading(4, dcDcState: 0, inputVoltage: 12.6),
+        reading(5, dcDcState: 0, inputVoltage: 12.6),
+      ];
+
+      final downsampled = Downsampler.downsampleByBuckets(
+        readings,
+        targetCount: 2,
+      );
+
+      expect(downsampled.length, equals(2));
+      expect(downsampled[0].dcDcState, equals(3));
+      expect(downsampled[0].dcDcInputVoltage, closeTo(13.0, 0.001));
+      expect(downsampled[1].dcDcState, equals(0));
+      expect(downsampled[1].dcDcInputVoltage, closeTo(12.6, 0.001));
+    });
+
+    test('leaves DC-DC fields empty without charger data', () {
+      final downsampled = Downsampler.downsampleByBuckets([
+        for (var i = 0; i < 4; i++) reading(i),
+      ], targetCount: 2);
+
+      expect(downsampled.first.dcDcState, isNull);
+      expect(downsampled.first.dcDcInputVoltage, isNull);
+    });
+  });
 }

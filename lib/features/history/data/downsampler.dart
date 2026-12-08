@@ -1,4 +1,5 @@
 import '../../../core/database/models/battery_reading.dart';
+import '../../../core/protocol/victron/victron_dcdc_data.dart';
 
 /// Utility to downsample time-series battery readings for smooth charting performance.
 class Downsampler {
@@ -43,6 +44,9 @@ class Downsampler {
       int tempBmsCount = 0, tempCellsCount = 0;
       double? sumSolarPower, sumSolarV, sumSolarI;
       int solarPowerCount = 0, solarVCount = 0, solarICount = 0;
+      double? sumDcVin, sumDcVout, sumDcIout;
+      int dcVinCount = 0, dcVoutCount = 0, dcIoutCount = 0;
+      int? dcDcState;
       int count = bucket.length;
 
       for (final r in bucket) {
@@ -108,6 +112,23 @@ class Downsampler {
           sumSolarI = (sumSolarI ?? 0) + r.solarCurrent!;
           solarICount++;
         }
+        if (r.dcDcInputVoltage != null) {
+          sumDcVin = (sumDcVin ?? 0) + r.dcDcInputVoltage!;
+          dcVinCount++;
+        }
+        if (r.dcDcOutputVoltage != null) {
+          sumDcVout = (sumDcVout ?? 0) + r.dcDcOutputVoltage!;
+          dcVoutCount++;
+        }
+        if (r.dcDcOutputCurrent != null) {
+          sumDcIout = (sumDcIout ?? 0) + r.dcDcOutputCurrent!;
+          dcIoutCount++;
+        }
+        // Keep a charging state if the charger was active anywhere in the
+        // bucket, so short charging periods stay visible.
+        if (r.dcDcState != null && !VictronDcDcData.isActiveState(dcDcState)) {
+          dcDcState = r.dcDcState;
+        }
       }
 
       final avgSoc = socCount > 0
@@ -136,6 +157,10 @@ class Downsampler {
           solarVoltage: solarVCount > 0 ? sumSolarV! / solarVCount : null,
           solarCurrent: solarICount > 0 ? sumSolarI! / solarICount : null,
           solarState: bucket.last.solarState,
+          dcDcState: dcDcState,
+          dcDcInputVoltage: dcVinCount > 0 ? sumDcVin! / dcVinCount : null,
+          dcDcOutputVoltage: dcVoutCount > 0 ? sumDcVout! / dcVoutCount : null,
+          dcDcOutputCurrent: dcIoutCount > 0 ? sumDcIout! / dcIoutCount : null,
         ),
       );
     }

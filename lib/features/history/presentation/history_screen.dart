@@ -8,7 +8,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/database/models/battery_reading.dart';
 import '../../../../core/providers/database_provider.dart';
+import '../../../../core/providers/settings_provider.dart';
 import '../data/data_exporter.dart';
+import '../domain/time_window.dart';
 import 'providers/history_provider.dart';
 import 'widgets/history_chart.dart';
 import 'widgets/time_range_selector.dart';
@@ -166,6 +168,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 orElse: () => const SizedBox.shrink(),
               ),
 
+              // ==================== GRAPH 3: DC-DC CHARGER ====================
+              ..._buildDcDcSection(readingsAsync.value, selectedWindow, theme),
+
               const SizedBox(height: 32),
             ],
           ),
@@ -310,6 +315,47 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         ),
       ],
     );
+  }
+
+  /// Starter battery voltage chart, shown once a DC-DC charger is paired or
+  /// its data exists in the selected time range.
+  List<Widget> _buildDcDcSection(
+    List<BatteryReading>? readings,
+    TimeWindow selectedWindow,
+    ThemeData theme,
+  ) {
+    final hasDcDcDevice = ref.watch(
+      settingsProvider.select((s) => s.hasDcDcDevice),
+    );
+    final hasDcDcData =
+        readings?.any((r) => r.dcDcInputVoltage != null) ?? false;
+    if (readings == null || (!hasDcDcDevice && !hasDcDcData)) return const [];
+
+    return [
+      const SizedBox(height: 24),
+      _buildSectionTitle(
+        'Starter Battery (DC-DC Charger)',
+        Icons.bolt,
+        HistoryChart.dcDcColor,
+        theme,
+      ),
+      const SizedBox(height: 12),
+      Card(
+        elevation: 0,
+        color: theme.colorScheme.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.3),
+          ),
+        ),
+        child: HistoryChart(
+          readings: readings,
+          metric: HistoryMetric.starterVoltage,
+          timeWindow: selectedWindow,
+        ),
+      ),
+    ];
   }
 
   Widget _buildSolarSummaryCards(
