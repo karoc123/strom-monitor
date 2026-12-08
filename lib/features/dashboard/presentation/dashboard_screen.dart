@@ -6,6 +6,7 @@ import '../../../core/providers/ble_provider.dart';
 import '../../../core/providers/settings_provider.dart';
 import '../../settings/domain/app_settings.dart';
 import 'providers/live_telemetry_provider.dart';
+import 'widgets/bms_status_dialog.dart';
 import 'widgets/cell_voltage_card.dart';
 import 'widgets/lifepo4_soc_dialog.dart';
 import 'widgets/metric_card.dart';
@@ -137,22 +138,53 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Row(
-                              children: [
-                                const Icon(
-                                  Icons.battery_charging_full,
-                                  color: Color(0xFF3B82F6),
-                                  size: 22,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  settings.targetDeviceName ??
-                                      'Battery (JBD BMS)',
-                                  style: theme.textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.bold,
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    Icons.battery_charging_full,
+                                    color: Color(0xFF3B82F6),
+                                    size: 22,
                                   ),
-                                ),
-                              ],
+                                  const SizedBox(width: 8),
+                                  Flexible(
+                                    child: Text(
+                                      settings.targetDeviceName ??
+                                          'Battery (BMS)',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'BMS Status',
+                                    visualDensity: VisualDensity.compact,
+                                    iconSize: 18,
+                                    icon: Icon(
+                                      snapshot
+                                              .basicInfo
+                                              .activeProtections
+                                              .isEmpty
+                                          ? Icons.info_outline
+                                          : Icons.warning_amber_rounded,
+                                      color:
+                                          snapshot
+                                              .basicInfo
+                                              .activeProtections
+                                              .isEmpty
+                                          ? theme.colorScheme.onSurfaceVariant
+                                          : const Color(0xFFF59E0B),
+                                    ),
+                                    onPressed: () => showDialog<void>(
+                                      context: context,
+                                      builder: (context) =>
+                                          const BmsStatusDialog(),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -551,14 +583,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
             const SizedBox(height: 10),
             Text(
               targetMac == null
-                  ? 'No JBD BMS Paired'
+                  ? 'No BMS Paired'
                   : 'Waiting for BMS Telemetry...',
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),
             Text(
               targetMac == null
-                  ? 'Go to Settings to scan and pair your JBD BMS.'
+                  ? 'Go to Settings to scan and pair your BMS.'
                   : 'Ensure Bluetooth is active and battery is in range.',
               textAlign: TextAlign.center,
               style: const TextStyle(color: Colors.grey, fontSize: 12),

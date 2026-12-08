@@ -66,13 +66,14 @@ void main() {
                 solar_yield_today REAL,
                 solar_voltage REAL,
                 solar_current REAL,
-                solar_state INTEGER
+                solar_state INTEGER,
+                device_id TEXT
               );
             ''');
         },
       );
 
-      final appDb = AppDatabase();
+      final appDb = AppDatabase(legacyDeviceIdResolver: () async => null);
       // Set up resilient dao with open connection
       final resilientDao = ReadingDao.fromDatabase(db);
 

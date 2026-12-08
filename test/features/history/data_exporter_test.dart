@@ -163,7 +163,8 @@ void main() {
           solar_yield_today REAL,
           solar_voltage REAL,
           solar_current REAL,
-          solar_state INTEGER
+          solar_state INTEGER,
+          device_id TEXT
         )
       ''');
       dao = ReadingDao.fromDatabase(db);

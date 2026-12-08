@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jbd_battery_monitor/core/protocol/bms_protection.dart';
 import 'package:jbd_battery_monitor/core/protocol/jbd_telemetry_parser.dart';
 
 void main() {
@@ -77,6 +78,29 @@ void main() {
       expect(info.chargeFetEnabled, isFalse);
       expect(info.dischargeFetEnabled, isTrue);
       expect(info.temperatures.length, equals(1));
+    });
+
+    test('decodes active protections from the protection status', () {
+      final payload = Uint8List(23)
+        ..[16] =
+            0x04 // bit 10: short circuit
+        ..[17] = 0x21; // bit 0: cell overvoltage, bit 5: charge undertemp
+
+      final info = JbdTelemetryParser.parseBasicInfo(payload)!;
+      expect(info.protectionStatus, equals(0x0421));
+      expect(
+        info.activeProtections,
+        equals({
+          BmsProtection.cellOvervoltage,
+          BmsProtection.chargeUndertemperature,
+          BmsProtection.shortCircuit,
+        }),
+      );
+    });
+
+    test('reports no active protections for a healthy pack', () {
+      final info = JbdTelemetryParser.parseBasicInfo(Uint8List(23))!;
+      expect(info.activeProtections, isEmpty);
     });
 
     test('parses cell voltages (0x04) for 4S battery pack', () {

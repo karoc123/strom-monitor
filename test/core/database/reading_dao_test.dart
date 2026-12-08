@@ -167,6 +167,160 @@ void main() {
       expect(await readingDao.countReadings(), equals(0));
     });
 
+    const reading = BatteryReading(
+      timestamp: 1000,
+      soc: 50,
+      voltage: 13.0,
+      current: 0.0,
+      power: 0.0,
+    );
+
+    test('keeps a separate history per battery', () async {
+      final daoA = ReadingDao(appDatabase, deviceId: 'AA:AA');
+      final daoB = ReadingDao(appDatabase, deviceId: 'BB:BB');
+
+      await daoA.insertReading(reading);
+      await daoA.insertReadingsBatch([
+        const BatteryReading(
+          timestamp: 2000,
+          soc: 51,
+          voltage: 13.1,
+          current: 0.0,
+          power: 0.0,
+        ),
+      ]);
+      await daoB.insertReading(
+        const BatteryReading(
+          timestamp: 3000,
+          soc: 90,
+          voltage: 13.4,
+          current: 0.0,
+          power: 0.0,
+        ),
+      );
+
+      expect(await daoA.countReadings(), equals(2));
+      expect(await daoB.countReadings(), equals(1));
+      expect(await readingDao.countReadings(), equals(0));
+
+      expect((await daoA.getLatestReading())!.timestamp, equals(2000));
+      expect((await daoB.getLatestReading())!.soc, equals(90));
+      expect((await daoA.getAllReadings()).length, equals(2));
+      expect((await daoA.getReadingsBetween(0, 5000)).length, equals(2));
+      expect((await daoB.getReadingsBetween(0, 5000)).length, equals(1));
+    });
+
+    test('history survives switching to another battery and back', () async {
+      await ReadingDao(appDatabase, deviceId: 'AA:AA').insertReading(reading);
+      await ReadingDao(appDatabase, deviceId: 'BB:BB').clearAll();
+
+      final back = ReadingDao(appDatabase, deviceId: 'AA:AA');
+      expect(await back.countReadings(), equals(1));
+    });
+
+    test('clearAll only removes the history of its own battery', () async {
+      final daoA = ReadingDao(appDatabase, deviceId: 'AA:AA');
+      final daoB = ReadingDao(appDatabase, deviceId: 'BB:BB');
+      await daoA.insertReading(reading);
+      await daoB.insertReading(
+        const BatteryReading(
+          timestamp: 2000,
+          soc: 60,
+          voltage: 13.2,
+          current: 0.0,
+          power: 0.0,
+        ),
+      );
+
+      await daoA.clearAll();
+
+      expect(await daoA.countReadings(), equals(0));
+      expect(await daoB.countReadings(), equals(1));
+    });
+
+    test('prune removes old readings of all batteries', () async {
+      await ReadingDao(appDatabase, deviceId: 'AA:AA').insertReading(reading);
+      final daoB = ReadingDao(appDatabase, deviceId: 'BB:BB');
+      await daoB.insertReading(
+        const BatteryReading(
+          timestamp: 1500,
+          soc: 60,
+          voltage: 13.2,
+          current: 0.0,
+          power: 0.0,
+        ),
+      );
+
+      expect(await daoB.pruneOlderThan(3000), equals(2));
+    });
+
+    test(
+      'migrates V2 to V3 assigning readings to the paired battery',
+      () async {
+        final db = await openDatabase(
+          inMemoryDatabasePath,
+          version: 2,
+          onCreate: (db, version) async {
+            await db.execute('''
+            CREATE TABLE readings (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              timestamp INTEGER NOT NULL UNIQUE,
+              soc INTEGER NOT NULL,
+              voltage REAL NOT NULL,
+              current REAL NOT NULL,
+              power REAL NOT NULL,
+              cell_voltage_1 REAL,
+              cell_voltage_2 REAL,
+              cell_voltage_3 REAL,
+              cell_voltage_4 REAL,
+              temp_bms REAL,
+              temp_cells REAL,
+              cycles INTEGER,
+              solar_power REAL,
+              solar_yield_today REAL,
+              solar_voltage REAL,
+              solar_current REAL,
+              solar_state INTEGER
+            );
+          ''');
+          },
+        );
+        await db.insert('readings', reading.toMap());
+
+        await AppDatabase.migrateToV3(db, 'AA:AA');
+
+        final legacy = ReadingDao.fromDatabase(db, deviceId: 'AA:AA');
+        expect(await legacy.countReadings(), equals(1));
+        expect((await legacy.getLatestReading())!.soc, equals(50));
+        expect(
+          await ReadingDao.fromDatabase(db, deviceId: 'BB:BB').countReadings(),
+          equals(0),
+        );
+        expect(await ReadingDao.fromDatabase(db).countReadings(), equals(0));
+
+        await db.close();
+      },
+    );
+
+    test('migrates V2 to V3 without a paired battery', () async {
+      final db = await openDatabase(
+        inMemoryDatabasePath,
+        version: 2,
+        onCreate: (db, version) => db.execute(
+          'CREATE TABLE readings (id INTEGER PRIMARY KEY AUTOINCREMENT, '
+          'timestamp INTEGER NOT NULL UNIQUE, soc INTEGER NOT NULL, '
+          'voltage REAL NOT NULL, current REAL NOT NULL, '
+          'power REAL NOT NULL);',
+        ),
+      );
+      await db.insert('readings', reading.toMap());
+
+      await AppDatabase.migrateToV3(db, null);
+
+      expect(await ReadingDao.fromDatabase(db).countReadings(), equals(1));
+      await db.close();
+    });
+
     test('migrates database from V1 to V2 preserving existing data', () async {
       final db = await openDatabase(
         inMemoryDatabasePath,
@@ -192,15 +346,15 @@ void main() {
         },
       );
 
-      final daoV1 = ReadingDao.fromDatabase(db);
-      await daoV1.insertReading(
+      await db.insert(
+        'readings',
         const BatteryReading(
           timestamp: 5000,
           soc: 75,
           voltage: 13.2,
           current: 1.0,
           power: 13.2,
-        ),
+        ).toMap(),
       );
 
       // Perform V1 -> V2 upgrade
@@ -211,6 +365,8 @@ void main() {
       await db.execute('ALTER TABLE readings ADD COLUMN solar_voltage REAL;');
       await db.execute('ALTER TABLE readings ADD COLUMN solar_current REAL;');
       await db.execute('ALTER TABLE readings ADD COLUMN solar_state INTEGER;');
+      // The DAO requires the current (V3) schema
+      await AppDatabase.migrateToV3(db, null);
 
       final daoV2 = ReadingDao.fromDatabase(db);
       // Retrieve existing legacy reading

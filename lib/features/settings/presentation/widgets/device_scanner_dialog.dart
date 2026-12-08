@@ -39,7 +39,7 @@ class DeviceScannerDialog extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Select your JBD / Xiaoxiang LiFePO4 BMS to pair.',
+              'Select your JBD / Xiaoxiang or Wattcycle LiFePO4 BMS to pair.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -66,8 +66,10 @@ class DeviceScannerDialog extends ConsumerWidget {
                   // Sort candidates first, then by RSSI
                   final sorted = List<BleDeviceInfo>.from(devices)
                     ..sort((a, b) {
-                      if (a.isJbdCandidate && !b.isJbdCandidate) return -1;
-                      if (!a.isJbdCandidate && b.isJbdCandidate) return 1;
+                      final aCandidate = a.bmsCandidateLabel != null;
+                      final bCandidate = b.bmsCandidateLabel != null;
+                      if (aCandidate && !bCandidate) return -1;
+                      if (!aCandidate && bCandidate) return 1;
                       return b.rssi.compareTo(a.rssi);
                     });
 
@@ -78,7 +80,8 @@ class DeviceScannerDialog extends ConsumerWidget {
                         const Divider(height: 1),
                     itemBuilder: (ctx, idx) {
                       final device = sorted[idx];
-                      final isCandidate = device.isJbdCandidate;
+                      final candidateLabel = device.bmsCandidateLabel;
+                      final isCandidate = candidateLabel != null;
 
                       return ListTile(
                         leading: Icon(
@@ -113,9 +116,9 @@ class DeviceScannerDialog extends ConsumerWidget {
                                       .withValues(alpha: 0.15),
                                   borderRadius: BorderRadius.circular(6),
                                 ),
-                                child: const Text(
-                                  'JBD BMS',
-                                  style: TextStyle(
+                                child: Text(
+                                  candidateLabel,
+                                  style: const TextStyle(
                                     fontSize: 10,
                                     color: Color(0xFF10B981),
                                     fontWeight: FontWeight.bold,
