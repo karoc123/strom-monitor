@@ -28,7 +28,7 @@ class SettingsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         children: [
-          _buildSectionHeader('Target Battery BMS (JBD)', theme),
+          _buildSectionHeader('Target Battery BMS', theme),
           Card(
             elevation: 0,
             color: theme.colorScheme.surfaceContainer,
@@ -45,7 +45,7 @@ class SettingsScreen extends ConsumerWidget {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
               subtitle: Text(
-                settings.targetDeviceMac ?? 'Tap to scan and pair your JBD BMS',
+                settings.targetDeviceMac ?? 'Tap to scan and pair your BMS',
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
               ),
               trailing: Row(
@@ -375,9 +375,9 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) {
         return AlertDialog(
-          title: const Text('Clear All Records?'),
+          title: const Text('Clear Battery History?'),
           content: const Text(
-            'This will permanently delete all stored battery telemetry data. This action cannot be undone.',
+            'This will permanently delete all stored telemetry data of the currently selected battery. This action cannot be undone.',
           ),
           actions: [
             TextButton(

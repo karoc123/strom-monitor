@@ -2,16 +2,14 @@ import 'dart:async';
 
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 
-import '../protocol/jbd_command.dart';
-import '../protocol/jbd_frame_builder.dart';
-import '../protocol/jbd_frame_reassembler.dart';
-import '../protocol/jbd_telemetry_parser.dart';
+import '../protocol/bms_basic_info.dart';
 import 'ble_connection_state.dart';
 import 'ble_device_info.dart';
+import 'bms_protocol.dart';
 
 /// Telemetry snapshot containing both basic info and cell voltages.
 class BatterySnapshot {
-  final JbdBasicInfo basicInfo;
+  final BmsBasicInfo basicInfo;
   final List<double> cellVoltages;
   final DateTime timestamp;
 
@@ -26,12 +24,16 @@ class BatterySnapshot {
       'BatterySnapshot(time: $timestamp, soc: ${basicInfo.soc}%, voltage: ${basicInfo.voltage}V, current: ${basicInfo.current}A, cells: $cellVoltages)';
 }
 
-/// BLE Client managing GATT connections, characteristic subscriptions,
-/// and JBD protocol polling.
-class BleClient {
-  static const String writeCharUuid = '0000ff02-0000-1000-8000-00805f9b34fb';
-  static const String notifyCharUuid = '0000ff01-0000-1000-8000-00805f9b34fb';
+/// Protocol and GATT characteristics resolved for a connected BMS.
+typedef _BmsLink = ({
+  BmsProtocol protocol,
+  BluetoothCharacteristic notify,
+  BluetoothCharacteristic write,
+});
 
+/// BLE Client managing GATT connections, characteristic subscriptions,
+/// and BMS polling. The protocol is detected from the GATT characteristics.
+class BleClient {
   BluetoothDevice? _connectedDevice;
   BluetoothCharacteristic? _writeCharacteristic;
   BluetoothCharacteristic? _notifyCharacteristic;
@@ -40,7 +42,7 @@ class BleClient {
   StreamSubscription<BluetoothConnectionState>? _connectionStateSubscription;
   Timer? _pollingTimer;
 
-  final JbdFrameReassembler _reassembler = JbdFrameReassembler();
+  BmsProtocol? _protocol;
 
   final _stateController = StreamController<BleState>.broadcast();
   Stream<BleState> get stateStream => _stateController.stream;
@@ -50,7 +52,7 @@ class BleClient {
   final _telemetryController = StreamController<BatterySnapshot>.broadcast();
   Stream<BatterySnapshot> get telemetryStream => _telemetryController.stream;
 
-  JbdBasicInfo? _latestBasicInfo;
+  BmsBasicInfo? _latestBasicInfo;
   List<double> _latestCellVoltages = const [];
   DateTime? _lastTelemetryReceived;
   DateTime? get lastTelemetryReceived => _lastTelemetryReceived;
@@ -161,33 +163,17 @@ class BleClient {
         autoConnect: false,
       );
 
-      // Discover GATT services
-      final services = await device.discoverServices();
-      for (final service in services) {
-        for (final characteristic in service.characteristics) {
-          final charUuidStr = characteristic.uuid.str128.toLowerCase();
-          if (charUuidStr == notifyCharUuid ||
-              charUuidStr.contains('ff01') ||
-              characteristic.uuid.str.toLowerCase() == 'ff01') {
-            _notifyCharacteristic = characteristic;
-          }
-          if (charUuidStr == writeCharUuid ||
-              charUuidStr.contains('ff02') ||
-              characteristic.uuid.str.toLowerCase() == 'ff02') {
-            _writeCharacteristic = characteristic;
-          }
-        }
+      // Discover GATT services and detect the BMS protocol
+      final link = _resolveLink(await device.discoverServices());
+      if (link == null) {
+        throw Exception('No supported BMS (JBD or Wattcycle) found.');
       }
-
-      if (_notifyCharacteristic == null || _writeCharacteristic == null) {
-        throw Exception(
-          'JBD GATT characteristics (0xFF01 / 0xFF02) not found.',
-        );
-      }
+      _protocol = link.protocol;
+      _notifyCharacteristic = link.notify;
+      _writeCharacteristic = link.write;
 
       // Subscribe to notifications
       await _notifyCharacteristic!.setNotifyValue(true);
-      _reassembler.reset();
 
       _notifySubscription = _notifyCharacteristic!.onValueReceived.listen((
         data,
@@ -216,26 +202,28 @@ class BleClient {
     }
   }
 
-  void _handleIncomingBytes(List<int> bytes) {
-    final frames = _reassembler.processBytes(bytes);
-    for (final frame in frames) {
-      if (!frame.isSuccess) continue;
+  /// Finds the supported protocol and its characteristics in [services].
+  static _BmsLink? _resolveLink(List<BluetoothService> services) {
+    final characteristics = <String, BluetoothCharacteristic>{
+      for (final service in services)
+        for (final characteristic in service.characteristics)
+          characteristic.uuid.str128.toLowerCase(): characteristic,
+    };
+    final protocol = BmsProtocol.detect(characteristics.keys);
+    if (protocol == null) return null;
+    return (
+      protocol: protocol,
+      notify: characteristics[protocol.notifyCharUuid]!,
+      write: characteristics[protocol.writeCharUuid]!,
+    );
+  }
 
-      if (frame.command == JbdCommand.readBasicInfo) {
-        final basicInfo = JbdTelemetryParser.parseBasicInfo(frame.payload);
-        if (basicInfo != null) {
-          _latestBasicInfo = basicInfo;
-          _emitSnapshot();
-        }
-      } else if (frame.command == JbdCommand.readCellVoltages) {
-        final cellVoltages = JbdTelemetryParser.parseCellVoltages(
-          frame.payload,
-        );
-        if (cellVoltages.isNotEmpty) {
-          _latestCellVoltages = cellVoltages;
-          _emitSnapshot();
-        }
-      }
+  void _handleIncomingBytes(List<int> bytes) {
+    final updates = _protocol?.processBytes(bytes) ?? const [];
+    for (final update in updates) {
+      _latestBasicInfo = update.basicInfo ?? _latestBasicInfo;
+      _latestCellVoltages = update.cellVoltages ?? _latestCellVoltages;
+      _emitSnapshot();
     }
   }
 
@@ -276,7 +264,8 @@ class BleClient {
   }
 
   Future<void> _pollOnce() async {
-    if (_writeCharacteristic == null) return;
+    final protocol = _protocol;
+    if (_writeCharacteristic == null || protocol == null) return;
 
     // Check for stale connection (no telemetry for > 8s despite active polling)
     if (isStale) {
@@ -291,20 +280,13 @@ class BleClient {
     }
 
     try {
-      // Send 0x03 Basic Info request
-      await _writeCharacteristic!.write(
-        JbdFrameBuilder.buildBasicInfoRequest(),
-        withoutResponse: true,
-      );
-      // Small pause between commands for BMS processing
-      await Future.delayed(const Duration(milliseconds: 150));
-
-      // Send 0x04 Cell Voltages request
-      if (_writeCharacteristic != null) {
-        await _writeCharacteristic!.write(
-          JbdFrameBuilder.buildCellVoltagesRequest(),
-          withoutResponse: true,
-        );
+      final requests = protocol.pollRequests;
+      for (int i = 0; i < requests.length; i++) {
+        if (i > 0) {
+          // Small pause between commands for BMS processing
+          await Future.delayed(const Duration(milliseconds: 150));
+        }
+        await _writeCharacteristic?.write(requests[i], withoutResponse: true);
       }
     } catch (_) {
       // Ignored for transient write drops; polling timer will re-attempt
@@ -318,8 +300,6 @@ class BleClient {
     Duration timeout = const Duration(seconds: 10),
   }) async {
     BluetoothDevice? device;
-    BluetoothCharacteristic? writeChar;
-    BluetoothCharacteristic? notifyChar;
     StreamSubscription<List<int>>? sub;
 
     try {
@@ -330,47 +310,23 @@ class BleClient {
         autoConnect: false,
       );
 
-      final services = await device.discoverServices();
-      for (final service in services) {
-        for (final char in service.characteristics) {
-          final uuid = char.uuid.str128.toLowerCase();
-          if (uuid == notifyCharUuid || uuid.contains('ff01')) {
-            notifyChar = char;
-          }
-          if (uuid == writeCharUuid || uuid.contains('ff02')) {
-            writeChar = char;
-          }
-        }
-      }
-
-      if (writeChar == null || notifyChar == null) {
-        await device.disconnect();
+      final link = _resolveLink(await device.discoverServices());
+      if (link == null) {
         return null;
       }
 
-      await notifyChar.setNotifyValue(true);
+      await link.notify.setNotifyValue(true);
 
       final completer = Completer<BatterySnapshot?>();
-      final reassembler = JbdFrameReassembler();
-      JbdBasicInfo? basicInfo;
-      List<double> cellVoltages = const [];
 
-      sub = notifyChar.onValueReceived.listen((bytes) {
-        final frames = reassembler.processBytes(bytes);
-        for (final frame in frames) {
-          if (!frame.isSuccess) continue;
-
-          if (frame.command == JbdCommand.readBasicInfo) {
-            basicInfo = JbdTelemetryParser.parseBasicInfo(frame.payload);
-          } else if (frame.command == JbdCommand.readCellVoltages) {
-            cellVoltages = JbdTelemetryParser.parseCellVoltages(frame.payload);
-          }
-
+      sub = link.notify.onValueReceived.listen((bytes) {
+        for (final update in link.protocol.processBytes(bytes)) {
+          final basicInfo = update.basicInfo;
           if (basicInfo != null && !completer.isCompleted) {
             completer.complete(
               BatterySnapshot(
-                basicInfo: basicInfo!,
-                cellVoltages: cellVoltages,
+                basicInfo: basicInfo,
+                cellVoltages: update.cellVoltages ?? const [],
                 timestamp: DateTime.now(),
               ),
             );
@@ -378,9 +334,9 @@ class BleClient {
         }
       });
 
-      // Send request 0x03
-      await writeChar.write(
-        JbdFrameBuilder.buildBasicInfoRequest(),
+      // Request the basic info only
+      await link.write.write(
+        link.protocol.pollRequests.first,
         withoutResponse: true,
       );
 
@@ -414,7 +370,7 @@ class BleClient {
     _latestBasicInfo = null;
     _latestCellVoltages = const [];
     _lastTelemetryReceived = null;
-    _reassembler.reset();
+    _protocol = null;
   }
 
   /// Disconnects from the currently connected device and releases resources.

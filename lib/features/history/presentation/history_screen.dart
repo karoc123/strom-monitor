@@ -70,7 +70,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
               // ==================== GRAPH 1: BATTERIE VERLAUF ====================
               _buildSectionTitle(
-                'Battery History (JBD BMS)',
+                'Battery History',
                 Icons.battery_charging_full,
                 const Color(0xFF3B82F6),
                 theme,

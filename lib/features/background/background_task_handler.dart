@@ -55,7 +55,7 @@ void callbackDispatcher() {
 
       if (bmsSnapshot != null || solarData != null) {
         final appDb = AppDatabase.instance;
-        final dao = ReadingDao(appDb);
+        final dao = ReadingDao(appDb, deviceId: settings.targetDeviceMac);
 
         final nowMs = DateTime.now().millisecondsSinceEpoch;
         final info = bmsSnapshot?.basicInfo;

@@ -1,19 +1,35 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../features/settings/data/settings_repository.dart';
+
 /// Database Manager handling SQLite creation, indexes, and connection lifecycle.
 class AppDatabase {
   static const String dbName = 'strommonitor.db';
-  static const int dbVersion = 2;
+  static const int dbVersion = 3;
 
   static final AppDatabase instance = AppDatabase._internal();
 
   final bool _isInMemory;
+
+  /// Resolves the battery that readings recorded before schema version 3
+  /// belong to.
+  final Future<String?> Function() _legacyDeviceIdResolver;
   Database? _db;
 
-  AppDatabase({bool inMemory = false}) : _isInMemory = inMemory;
+  AppDatabase({
+    bool inMemory = false,
+    Future<String?> Function()? legacyDeviceIdResolver,
+  }) : _isInMemory = inMemory,
+       _legacyDeviceIdResolver =
+           legacyDeviceIdResolver ?? _pairedDeviceFromSettings;
 
-  AppDatabase._internal({bool inMemory = false}) : _isInMemory = inMemory;
+  AppDatabase._internal({bool inMemory = false}) : this(inMemory: inMemory);
+
+  static Future<String?> _pairedDeviceFromSettings() async {
+    final settingsRepo = await SettingsRepository.create();
+    return settingsRepo.loadSettings().targetDeviceMac;
+  }
 
   factory AppDatabase.inMemory() => AppDatabase._internal(inMemory: true);
 
@@ -66,13 +82,33 @@ class AppDatabase {
         solar_yield_today REAL,
         solar_voltage REAL,
         solar_current REAL,
-        solar_state INTEGER
+        solar_state INTEGER,
+        device_id TEXT
       );
     ''');
 
     await db.execute('''
       CREATE INDEX IF NOT EXISTS idx_readings_timestamp ON readings(timestamp);
     ''');
+    await _createDeviceIndex(db);
+  }
+
+  static Future<void> _createDeviceIndex(Database db) {
+    return db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_readings_device_timestamp
+      ON readings(device_id, timestamp);
+    ''');
+  }
+
+  /// Upgrades the schema to version 3: readings become scoped to a battery.
+  /// Existing readings are assigned to [legacyDeviceId], the battery that
+  /// was configured while they were recorded.
+  static Future<void> migrateToV3(Database db, String? legacyDeviceId) async {
+    await db.execute('ALTER TABLE readings ADD COLUMN device_id TEXT;');
+    await _createDeviceIndex(db);
+    if (legacyDeviceId != null) {
+      await db.update('readings', {'device_id': legacyDeviceId});
+    }
   }
 
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
@@ -84,6 +120,9 @@ class AppDatabase {
       await db.execute('ALTER TABLE readings ADD COLUMN solar_voltage REAL;');
       await db.execute('ALTER TABLE readings ADD COLUMN solar_current REAL;');
       await db.execute('ALTER TABLE readings ADD COLUMN solar_state INTEGER;');
+    }
+    if (oldVersion < 3) {
+      await migrateToV3(db, await _legacyDeviceIdResolver());
     }
   }
 

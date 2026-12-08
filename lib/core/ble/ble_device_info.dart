@@ -21,6 +21,16 @@ class BleDeviceInfo {
         lower.contains('bms');
   }
 
+  bool get isWattcycleCandidate =>
+      name.startsWith('WT') || name.startsWith('XDZN');
+
+  /// Label of the BMS family this device likely belongs to, if any.
+  String? get bmsCandidateLabel {
+    if (isWattcycleCandidate) return 'Wattcycle BMS';
+    if (isJbdCandidate) return 'JBD BMS';
+    return null;
+  }
+
   bool get isVictronCandidate {
     if (manufacturerData.containsKey(0x02E1)) return true;
     final lower = name.toLowerCase();
