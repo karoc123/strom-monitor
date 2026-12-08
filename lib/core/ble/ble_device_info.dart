@@ -36,6 +36,7 @@ class BleDeviceInfo {
     final lower = name.toLowerCase();
     return lower.contains('smartsolar') ||
         lower.contains('bluesolar') ||
+        lower.contains('orion') ||
         lower.contains('victron');
   }
 

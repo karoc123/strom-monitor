@@ -398,4 +398,111 @@ void main() {
       await db.close();
     });
   });
+
+  group('DC-DC charger columns (schema V4)', () {
+    const dcDcReading = BatteryReading(
+      timestamp: 1700000000000,
+      soc: 80,
+      voltage: 13.4,
+      current: 20.0,
+      power: 268.0,
+      dcDcState: 3,
+      dcDcInputVoltage: 14.21,
+      dcDcOutputVoltage: 13.85,
+      dcDcOutputCurrent: 32.5,
+    );
+
+    test('stores and restores DC-DC charger telemetry', () async {
+      final appDatabase = AppDatabase.inMemory();
+      final dao = ReadingDao(appDatabase);
+
+      await dao.insertReading(dcDcReading);
+      final stored = (await dao.getLatestReading())!;
+
+      expect(stored.dcDcState, equals(3));
+      expect(stored.dcDcInputVoltage, closeTo(14.21, 0.001));
+      expect(stored.dcDcOutputVoltage, closeTo(13.85, 0.001));
+      expect(stored.dcDcOutputCurrent, closeTo(32.5, 0.001));
+
+      await appDatabase.close();
+    });
+
+    test('migrates V3 to V4 keeping existing readings', () async {
+      final db = await openDatabase(
+        inMemoryDatabasePath,
+        version: 3,
+        onCreate: (db, version) async {
+          await db.execute('''
+            CREATE TABLE readings (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              timestamp INTEGER NOT NULL UNIQUE,
+              soc INTEGER NOT NULL,
+              voltage REAL NOT NULL,
+              current REAL NOT NULL,
+              power REAL NOT NULL,
+              cell_voltage_1 REAL,
+              cell_voltage_2 REAL,
+              cell_voltage_3 REAL,
+              cell_voltage_4 REAL,
+              temp_bms REAL,
+              temp_cells REAL,
+              cycles INTEGER,
+              solar_power REAL,
+              solar_yield_today REAL,
+              solar_voltage REAL,
+              solar_current REAL,
+              solar_state INTEGER,
+              device_id TEXT
+            );
+          ''');
+        },
+      );
+      final dao = ReadingDao.fromDatabase(db);
+      await dao.insertReading(
+        const BatteryReading(
+          timestamp: 5000,
+          soc: 75,
+          voltage: 13.2,
+          current: 1.0,
+          power: 13.2,
+        ),
+      );
+
+      await AppDatabase.migrateToV4(db);
+
+      final legacy = (await dao.getLatestReading())!;
+      expect(legacy.soc, equals(75));
+      expect(legacy.dcDcState, isNull);
+      expect(legacy.dcDcInputVoltage, isNull);
+
+      await dao.insertReading(dcDcReading);
+      expect((await dao.getLatestReading())!.dcDcState, equals(3));
+
+      await db.close();
+    });
+
+    test('round-trips DC-DC charger telemetry through CSV', () {
+      final restored = BatteryReading.fromCsvRow(dcDcReading.toCsvRow())!;
+
+      expect(
+        BatteryReading.csvHeader.split(',').length,
+        equals(dcDcReading.toCsvRow().split(',').length),
+      );
+      expect(restored.dcDcState, equals(3));
+      expect(restored.dcDcInputVoltage, closeTo(14.21, 0.001));
+      expect(restored.dcDcOutputVoltage, closeTo(13.85, 0.001));
+      expect(restored.dcDcOutputCurrent, closeTo(32.5, 0.001));
+    });
+
+    test('reads CSV rows exported before the DC-DC columns existed', () {
+      final restored = BatteryReading.fromCsvRow(
+        '1700000000000,2023-11-14T22:13:20.000,70,13.35,2.5,33.375,'
+        '3.338,3.337,3.338,3.337,22.0,21.5,10,85.0,1200.0,19.5,4.3,3',
+      )!;
+
+      expect(restored.solarState, equals(3));
+      expect(restored.dcDcState, isNull);
+      expect(restored.dcDcInputVoltage, isNull);
+    });
+  });
 }

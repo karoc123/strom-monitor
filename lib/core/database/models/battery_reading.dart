@@ -23,6 +23,12 @@ class BatteryReading {
   final double? solarCurrent; // Solar charge current in Amperes
   final int? solarState; // VictronDeviceState code
 
+  // DC-DC charger (Victron Orion) telemetry fields
+  final int? dcDcState; // VictronDeviceState code
+  final double? dcDcInputVoltage; // Starter battery voltage in Volts
+  final double? dcDcOutputVoltage; // Charger output voltage in Volts
+  final double? dcDcOutputCurrent; // Output current in Amperes (Orion XS)
+
   const BatteryReading({
     this.id,
     required this.timestamp,
@@ -42,6 +48,10 @@ class BatteryReading {
     this.solarVoltage,
     this.solarCurrent,
     this.solarState,
+    this.dcDcState,
+    this.dcDcInputVoltage,
+    this.dcDcOutputVoltage,
+    this.dcDcOutputCurrent,
   });
 
   DateTime get dateTime => DateTime.fromMillisecondsSinceEpoch(timestamp);
@@ -67,6 +77,10 @@ class BatteryReading {
       solarVoltage: (map['solar_voltage'] as num?)?.toDouble(),
       solarCurrent: (map['solar_current'] as num?)?.toDouble(),
       solarState: map['solar_state'] as int?,
+      dcDcState: map['dcdc_state'] as int?,
+      dcDcInputVoltage: (map['dcdc_input_voltage'] as num?)?.toDouble(),
+      dcDcOutputVoltage: (map['dcdc_output_voltage'] as num?)?.toDouble(),
+      dcDcOutputCurrent: (map['dcdc_output_current'] as num?)?.toDouble(),
     );
   }
 
@@ -92,6 +106,14 @@ class BatteryReading {
     if (solarVoltage != null) map['solar_voltage'] = solarVoltage;
     if (solarCurrent != null) map['solar_current'] = solarCurrent;
     if (solarState != null) map['solar_state'] = solarState;
+    if (dcDcState != null) map['dcdc_state'] = dcDcState;
+    if (dcDcInputVoltage != null) map['dcdc_input_voltage'] = dcDcInputVoltage;
+    if (dcDcOutputVoltage != null) {
+      map['dcdc_output_voltage'] = dcDcOutputVoltage;
+    }
+    if (dcDcOutputCurrent != null) {
+      map['dcdc_output_current'] = dcDcOutputCurrent;
+    }
     return map;
   }
 
@@ -104,7 +126,7 @@ class BatteryReading {
 
   /// CSV Header row
   static String get csvHeader =>
-      'timestamp_ms,iso_time,soc_percent,voltage_v,current_a,power_w,cell1_v,cell2_v,cell3_v,cell4_v,temp_bms_c,temp_cells_c,cycles,solar_power_w,solar_yield_wh,solar_v,solar_a,solar_state';
+      'timestamp_ms,iso_time,soc_percent,voltage_v,current_a,power_w,cell1_v,cell2_v,cell3_v,cell4_v,temp_bms_c,temp_cells_c,cycles,solar_power_w,solar_yield_wh,solar_v,solar_a,solar_state,dcdc_state,dcdc_input_v,dcdc_output_v,dcdc_output_a';
 
   /// Convert to CSV row
   String toCsvRow() {
@@ -113,7 +135,8 @@ class BatteryReading {
     return '$timestamp,$iso,$soc,$voltage,$current,$power,'
         '${cellVoltage1 ?? ""},${cellVoltage2 ?? ""},${cellVoltage3 ?? ""},${cellVoltage4 ?? ""},'
         '${tempBms ?? ""},${tempCells ?? ""},${cycles ?? ""},'
-        '${solarPower ?? ""},${solarYieldToday ?? ""},${solarVoltage ?? ""},${solarCurrent ?? ""},${solarState ?? ""}';
+        '${solarPower ?? ""},${solarYieldToday ?? ""},${solarVoltage ?? ""},${solarCurrent ?? ""},${solarState ?? ""},'
+        '${dcDcState ?? ""},${dcDcInputVoltage ?? ""},${dcDcOutputVoltage ?? ""},${dcDcOutputCurrent ?? ""}';
   }
 
   /// Parse from CSV row
@@ -175,6 +198,11 @@ class BatteryReading {
       double? solI = parts.length > 16 ? parseNum(parts[16]) : null;
       int? solS = parts.length > 17 ? parseInt(parts[17]) : null;
 
+      int? dcS = parts.length > 18 ? parseInt(parts[18]) : null;
+      double? dcVin = parts.length > 19 ? parseNum(parts[19]) : null;
+      double? dcVout = parts.length > 20 ? parseNum(parts[20]) : null;
+      double? dcIout = parts.length > 21 ? parseNum(parts[21]) : null;
+
       return BatteryReading(
         timestamp: ts,
         soc: soc,
@@ -193,6 +221,10 @@ class BatteryReading {
         solarVoltage: solV,
         solarCurrent: solI,
         solarState: solS,
+        dcDcState: dcS,
+        dcDcInputVoltage: dcVin,
+        dcDcOutputVoltage: dcVout,
+        dcDcOutputCurrent: dcIout,
       );
     } catch (_) {
       return null;

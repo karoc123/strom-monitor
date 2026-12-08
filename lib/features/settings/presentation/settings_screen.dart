@@ -77,50 +77,29 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           _buildSectionHeader('Target Solar Charger (Victron MPPT)', theme),
-          Card(
-            elevation: 0,
-            color: theme.colorScheme.surfaceContainer,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: ListTile(
-              leading: const Icon(Icons.solar_power, color: Color(0xFFF59E0B)),
-              title: Text(
-                settings.victronDeviceName ?? 'No Solar Charger Paired',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              subtitle: Text(
-                settings.victronDeviceMac != null
-                    ? '${settings.victronDeviceMac}\nKey: ••••••••••••••••${settings.victronEncryptionKey?.substring(settings.victronEncryptionKey!.length - 4) ?? ""}'
-                    : 'Tap to scan and configure encryption key',
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (settings.hasVictronDevice)
-                    IconButton(
-                      icon: const Icon(
-                        Icons.delete_outline,
-                        size: 20,
-                        color: Colors.grey,
-                      ),
-                      tooltip: 'Disconnect Solar',
-                      onPressed: () {
-                        ref
-                            .read(settingsProvider.notifier)
-                            .removeVictronDevice();
-                      },
-                    ),
-                  FilledButton.tonal(
-                    onPressed: () => _openVictronScanner(context),
-                    child: Text(
-                      settings.victronDeviceMac == null ? 'Pair' : 'Change',
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          _buildVictronDeviceCard(
+            context: context,
+            theme: theme,
+            kind: VictronDeviceKind.solarCharger,
+            deviceName: settings.victronDeviceName,
+            deviceMac: settings.victronDeviceMac,
+            encryptionKey: settings.victronEncryptionKey,
+            emptyTitle: 'No Solar Charger Paired',
+            removeTooltip: 'Disconnect Solar',
+            onRemove: ref.read(settingsProvider.notifier).removeVictronDevice,
+          ),
+          const SizedBox(height: 20),
+          _buildSectionHeader('DC-DC Charger (Victron Orion)', theme),
+          _buildVictronDeviceCard(
+            context: context,
+            theme: theme,
+            kind: VictronDeviceKind.dcDcCharger,
+            deviceName: settings.dcDcDeviceName,
+            deviceMac: settings.dcDcDeviceMac,
+            encryptionKey: settings.dcDcEncryptionKey,
+            emptyTitle: 'No DC-DC Charger Paired',
+            removeTooltip: 'Disconnect DC-DC Charger',
+            onRemove: ref.read(settingsProvider.notifier).removeDcDcDevice,
           ),
           const SizedBox(height: 20),
 
@@ -309,8 +288,63 @@ class SettingsScreen extends ConsumerWidget {
     showDialog(context: context, builder: (_) => const DeviceScannerDialog());
   }
 
-  void _openVictronScanner(BuildContext context) {
-    showDialog(context: context, builder: (_) => const VictronScannerDialog());
+  /// Card for pairing, changing or removing a Victron Instant Readout device.
+  Widget _buildVictronDeviceCard({
+    required BuildContext context,
+    required ThemeData theme,
+    required VictronDeviceKind kind,
+    required String? deviceName,
+    required String? deviceMac,
+    required String? encryptionKey,
+    required String emptyTitle,
+    required String removeTooltip,
+    required VoidCallback onRemove,
+  }) {
+    final isPaired = deviceMac != null;
+    final keySuffix = encryptionKey != null && encryptionKey.length >= 4
+        ? encryptionKey.substring(encryptionKey.length - 4)
+        : '';
+
+    return Card(
+      elevation: 0,
+      color: theme.colorScheme.surfaceContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ListTile(
+        leading: Icon(kind.icon, color: kind.color),
+        title: Text(
+          deviceName ?? emptyTitle,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+        subtitle: Text(
+          isPaired
+              ? '$deviceMac\nKey: ••••••••••••••••$keySuffix'
+              : 'Tap to scan and configure encryption key',
+          style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isPaired)
+              IconButton(
+                icon: const Icon(
+                  Icons.delete_outline,
+                  size: 20,
+                  color: Colors.grey,
+                ),
+                tooltip: removeTooltip,
+                onPressed: onRemove,
+              ),
+            FilledButton.tonal(
+              onPressed: () => showDialog(
+                context: context,
+                builder: (_) => VictronScannerDialog(kind: kind),
+              ),
+              child: Text(isPaired ? 'Change' : 'Pair'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showLicenseDialog(BuildContext context) {

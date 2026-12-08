@@ -3,10 +3,10 @@ import 'package:workmanager/workmanager.dart';
 
 import '../../core/ble/ble_client.dart';
 import '../../core/ble/victron_ble_client.dart';
+import '../../core/ble/victron_targets.dart';
 import '../../core/database/app_database.dart';
 import '../../core/database/models/battery_reading.dart';
 import '../../core/database/reading_dao.dart';
-import '../../core/protocol/victron/victron_mppt_data.dart';
 import '../settings/data/settings_repository.dart';
 
 const String kBackgroundFetchTask = 'de.karoc.strommonitor.fetch_telemetry';
@@ -22,7 +22,9 @@ void callbackDispatcher() {
       final settingsRepo = await SettingsRepository.create();
       final settings = settingsRepo.loadSettings();
 
-      if (!settings.hasBmsDevice && !settings.hasVictronDevice) {
+      if (!settings.hasBmsDevice &&
+          !settings.hasVictronDevice &&
+          !settings.hasDcDcDevice) {
         // No devices configured
         return true;
       }
@@ -35,17 +37,15 @@ void callbackDispatcher() {
             )
           : Future.value(null);
 
-      Future<VictronMpptData?> solarFuture = settings.hasVictronDevice
-          ? VictronBleClient.fetchOneShotSolarTelemetry(
-              targetMac: settings.victronDeviceMac!,
-              encryptionKey: settings.victronEncryptionKey!,
-              timeout: const Duration(seconds: 5),
-            )
-          : Future.value(null);
+      final victronFuture = VictronBleClient.fetchOneShotTelemetry(
+        solar: settings.solarTarget,
+        dcDc: settings.dcDcTarget,
+        timeout: const Duration(seconds: 5),
+      );
 
-      final results = await Future.wait([bmsFuture, solarFuture]);
-      final bmsSnapshot = results[0] as BatterySnapshot?;
-      final solarData = results[1] as VictronMpptData?;
+      final (bmsSnapshot, victron) = await (bmsFuture, victronFuture).wait;
+      final solarData = victron.solar;
+      final dcDcData = victron.dcDc;
 
       // If BMS is configured, but query failed (bmsSnapshot == null),
       // skip recording to prevent recording fake/stale 0% SoC readings.
@@ -53,7 +53,7 @@ void callbackDispatcher() {
         return true;
       }
 
-      if (bmsSnapshot != null || solarData != null) {
+      if (bmsSnapshot != null || solarData != null || dcDcData != null) {
         final appDb = AppDatabase.instance;
         final dao = ReadingDao(appDb, deviceId: settings.targetDeviceMac);
 
@@ -65,9 +65,14 @@ void callbackDispatcher() {
           timestamp:
               bmsSnapshot?.timestamp.millisecondsSinceEpoch ??
               solarData?.timestamp.millisecondsSinceEpoch ??
+              dcDcData?.timestamp.millisecondsSinceEpoch ??
               nowMs,
           soc: info?.soc ?? 0,
-          voltage: info?.voltage ?? (solarData?.batteryVoltage ?? 0.0),
+          voltage:
+              info?.voltage ??
+              solarData?.batteryVoltage ??
+              dcDcData?.outputVoltage ??
+              0.0,
           current: info?.current ?? 0.0,
           power: info?.power ?? 0.0,
           cellVoltage1: cells.isNotEmpty ? cells[0] : null,
@@ -82,6 +87,10 @@ void callbackDispatcher() {
           solarVoltage: solarData?.batteryVoltage,
           solarCurrent: solarData?.batteryCurrent,
           solarState: solarData?.rawState,
+          dcDcState: dcDcData?.rawState,
+          dcDcInputVoltage: dcDcData?.inputVoltage,
+          dcDcOutputVoltage: dcDcData?.outputVoltage,
+          dcDcOutputCurrent: dcDcData?.outputCurrent,
         );
 
         await dao.insertReading(reading);

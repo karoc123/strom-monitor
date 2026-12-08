@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:jbd_battery_monitor/core/protocol/victron/victron_dcdc_data.dart';
 import 'package:jbd_battery_monitor/core/ble/ble_client.dart';
 import 'package:jbd_battery_monitor/core/database/app_database.dart';
 import 'package:jbd_battery_monitor/core/database/reading_dao.dart';
@@ -260,5 +261,89 @@ void main() {
         expect(latest.solarYieldToday, isNull);
       },
     );
+  });
+
+  group('TelemetryRecorder DC-DC charger', () {
+    late AppDatabase appDatabase;
+    late ReadingDao readingDao;
+    late TelemetryRecorder recorder;
+
+    setUp(() {
+      appDatabase = AppDatabase.inMemory();
+      readingDao = ReadingDao(appDatabase);
+      recorder = TelemetryRecorder(readingDao: readingDao);
+    });
+
+    tearDown(() async {
+      await appDatabase.close();
+    });
+
+    VictronDcDcData dcDcData({
+      required int rawState,
+      required int timeMs,
+      double? outputVoltage,
+      double? outputCurrent,
+    }) {
+      return VictronDcDcData(
+        deviceState: VictronDeviceState.fromCode(rawState),
+        chargerError: VictronChargerError.noError,
+        inputVoltage: 12.8,
+        outputVoltage: outputVoltage,
+        outputCurrent: outputCurrent,
+        timestamp: DateTime.fromMillisecondsSinceEpoch(timeMs),
+        rawState: rawState,
+        rawError: 0,
+      );
+    }
+
+    test('records DC-DC charger telemetry on its own', () async {
+      final didRecord = await recorder.processTelemetry(
+        dcDcData: dcDcData(
+          rawState: 3,
+          timeMs: 100000,
+          outputVoltage: 14.1,
+          outputCurrent: 25.0,
+        ),
+        referenceTime: DateTime.fromMillisecondsSinceEpoch(100000),
+      );
+
+      expect(didRecord, isTrue);
+      final reading = (await readingDao.getLatestReading())!;
+      expect(reading.dcDcState, equals(3));
+      expect(reading.dcDcInputVoltage, closeTo(12.8, 0.001));
+      expect(reading.dcDcOutputVoltage, closeTo(14.1, 0.001));
+      expect(reading.dcDcOutputCurrent, closeTo(25.0, 0.001));
+      expect(reading.voltage, closeTo(14.1, 0.001));
+    });
+
+    test('records immediately when the charger switches on or off', () async {
+      Future<bool> process(int rawState, int timeMs) {
+        return recorder.processTelemetry(
+          dcDcData: dcDcData(rawState: rawState, timeMs: timeMs),
+          referenceTime: DateTime.fromMillisecondsSinceEpoch(timeMs),
+        );
+      }
+
+      expect(await process(0, 100000), isTrue);
+      // Unchanged state within the throttle interval
+      expect(await process(0, 105000), isFalse);
+      // Switched on
+      expect(await process(3, 110000), isTrue);
+      // Bulk -> absorption is still charging
+      expect(await process(4, 115000), isFalse);
+      // Switched off
+      expect(await process(0, 120000), isTrue);
+      expect(await readingDao.countReadings(), equals(3));
+    });
+
+    test('drops stale DC-DC charger telemetry', () async {
+      final didRecord = await recorder.processTelemetry(
+        dcDcData: dcDcData(rawState: 3, timeMs: 100000),
+        referenceTime: DateTime.fromMillisecondsSinceEpoch(200000),
+      );
+
+      expect(didRecord, isFalse);
+      expect(await readingDao.countReadings(), equals(0));
+    });
   });
 }

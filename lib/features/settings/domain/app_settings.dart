@@ -5,6 +5,9 @@ class AppSettings {
   final String? victronDeviceMac;
   final String? victronDeviceName;
   final String? victronEncryptionKey; // 32-character Hex key
+  final String? dcDcDeviceMac;
+  final String? dcDcDeviceName;
+  final String? dcDcEncryptionKey; // 32-character Hex key
   final int backgroundIntervalMinutes; // 0 = disabled, 15, 30, 60, 120
   final int foregroundWriteIntervalSeconds;
   final int autoPruneDays; // 0 = disabled, 30, 90, 365
@@ -15,6 +18,9 @@ class AppSettings {
     this.victronDeviceMac,
     this.victronDeviceName,
     this.victronEncryptionKey,
+    this.dcDcDeviceMac,
+    this.dcDcDeviceName,
+    this.dcDcEncryptionKey,
     this.backgroundIntervalMinutes = 15,
     this.foregroundWriteIntervalSeconds = 60,
     this.autoPruneDays = 0,
@@ -28,6 +34,11 @@ class AppSettings {
       victronDeviceMac!.isNotEmpty &&
       victronEncryptionKey != null &&
       victronEncryptionKey!.isNotEmpty;
+  bool get hasDcDcDevice =>
+      dcDcDeviceMac != null &&
+      dcDcDeviceMac!.isNotEmpty &&
+      dcDcEncryptionKey != null &&
+      dcDcEncryptionKey!.isNotEmpty;
 
   AppSettings copyWith({
     String? targetDeviceMac,
@@ -35,10 +46,14 @@ class AppSettings {
     String? victronDeviceMac,
     String? victronDeviceName,
     String? victronEncryptionKey,
+    String? dcDcDeviceMac,
+    String? dcDcDeviceName,
+    String? dcDcEncryptionKey,
     int? backgroundIntervalMinutes,
     int? foregroundWriteIntervalSeconds,
     int? autoPruneDays,
     bool clearVictronDevice = false,
+    bool clearDcDcDevice = false,
     bool clearBmsDevice = false,
   }) {
     return AppSettings(
@@ -57,6 +72,15 @@ class AppSettings {
       victronEncryptionKey: clearVictronDevice
           ? null
           : (victronEncryptionKey ?? this.victronEncryptionKey),
+      dcDcDeviceMac: clearDcDcDevice
+          ? null
+          : (dcDcDeviceMac ?? this.dcDcDeviceMac),
+      dcDcDeviceName: clearDcDcDevice
+          ? null
+          : (dcDcDeviceName ?? this.dcDcDeviceName),
+      dcDcEncryptionKey: clearDcDcDevice
+          ? null
+          : (dcDcEncryptionKey ?? this.dcDcEncryptionKey),
       backgroundIntervalMinutes:
           backgroundIntervalMinutes ?? this.backgroundIntervalMinutes,
       foregroundWriteIntervalSeconds:

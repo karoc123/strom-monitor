@@ -32,6 +32,9 @@ An open-source, lightweight, and battery-conscious Android application built wit
     * Live Solar Generation Power ($W$) and daily harvest yield ($Wh$ / $kWh$).
     * Operational charging state (Bulk, Absorption, Float, Storage, Equalize, Off).
     * Battery Voltage ($V$), Solar Charge Current ($A$), and Load Current ($A$).
+  * **Tile 3: DC-DC Charger (Victron Orion-Tr Smart / Orion XS):** shown once a charger is paired.
+    * Charging state with starter battery and house battery voltage ($V$); the Orion XS additionally reports charge current ($A$) and power ($W$).
+    * While off, the tile collapses to the reason (e.g. engine off) and the starter battery voltage.
   * Throttled SQLite persistence during live view to minimize storage overhead.
 
 * **Energy-Efficient Background Telemetry Collector:**
@@ -81,6 +84,11 @@ $$\text{Checksum} = (0x10000 - \sum \text{DataBytes}) \pmod{0x10000}$$
 * **Key Check Byte:** `advertisement[7] == key[0]`
 * **Telemetry Extracted:** Device State (0-9), Charger Error (0-119), Battery Voltage (0.01V), Battery Current (0.1A), Solar Power (1W), Yield Today (10Wh), Load Current (0.1A).
 
+### 3. Victron DC-DC Charger (Instant Readout BLE Advertisement)
+* Same advertisement envelope and encryption as the MPPT.
+* **Record Type `0x04`** (Orion-Tr Smart): Device State, Charger Error, Input Voltage (0.01V), Output Voltage (0.01V), Off Reason (bit mask). This device does not report current or power.
+* **Record Type `0x0F`** (Orion XS, layout not documented by Victron): Device State, Charger Error, Output Voltage (0.01V), Output Current (0.1A), Input Voltage (0.01V), Input Current (0.1A), Off Reason (bit mask).
+
 
 ---
 
@@ -110,6 +118,11 @@ To receive live solar telemetry without active pairing/bonding, Ström Monitor r
 3. Paste the 32-character Hex encryption key into the input field.
 4. Tap **Validate & Save**. The app will verify the key against incoming BLE advertisements in real-time.
 5. Return to **Dashboard** to see **Tile 2: Solar (Victron MPPT)** displaying live solar generation ($W$), daily harvest ($Wh$ / $kWh$), and charging state (Bulk, Absorption, Float).
+
+### 3. Victron DC-DC Charger Setup (Orion-Tr Smart / Orion XS)
+1. Enable **Instant Readout** for the charger in VictronConnect and copy its encryption key, as described for the MPPT above. Each Victron device has its own key.
+2. In **Ström Monitor**, navigate to **Settings** $\to$ **DC-DC Charger (Victron Orion)** $\to$ **Pair**, select the charger and enter its key.
+3. The **Dashboard** shows the DC-DC charger tile, and **History** shades the periods of DC-DC charging in the current and power charts and adds a starter battery voltage chart.
 
 ---
 

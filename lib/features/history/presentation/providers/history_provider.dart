@@ -5,7 +5,15 @@ import '../../../../core/providers/database_provider.dart';
 import '../../data/downsampler.dart';
 import '../../domain/time_window.dart';
 
-enum HistoryMetric { soc, current, power, voltage, solarPower, solarYield }
+enum HistoryMetric {
+  soc,
+  current,
+  power,
+  voltage,
+  solarPower,
+  solarYield,
+  starterVoltage,
+}
 
 extension HistoryMetricExtension on HistoryMetric {
   String get label {
@@ -22,6 +30,8 @@ extension HistoryMetricExtension on HistoryMetric {
         return 'Solar (W)';
       case HistoryMetric.solarYield:
         return 'Yield (Wh)';
+      case HistoryMetric.starterVoltage:
+        return 'Starter (V)';
     }
   }
 
@@ -35,6 +45,7 @@ extension HistoryMetricExtension on HistoryMetric {
       case HistoryMetric.solarPower:
         return 'W';
       case HistoryMetric.voltage:
+      case HistoryMetric.starterVoltage:
         return 'V';
       case HistoryMetric.solarYield:
         return 'Wh';

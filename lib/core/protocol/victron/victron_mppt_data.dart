@@ -8,6 +8,7 @@ enum VictronDeviceState {
   floatState(5, 'Float'),
   storage(6, 'Storage'),
   equalize(7, 'Equalize'),
+  powerSupply(11, 'Power Supply'),
   startingUp(245, 'Starting Up'),
   autoEqualize(247, 'Auto Equalize'),
   externalControl(252, 'External Control'),

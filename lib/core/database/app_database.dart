@@ -6,7 +6,7 @@ import '../../features/settings/data/settings_repository.dart';
 /// Database Manager handling SQLite creation, indexes, and connection lifecycle.
 class AppDatabase {
   static const String dbName = 'strommonitor.db';
-  static const int dbVersion = 3;
+  static const int dbVersion = 4;
 
   static final AppDatabase instance = AppDatabase._internal();
 
@@ -83,7 +83,11 @@ class AppDatabase {
         solar_voltage REAL,
         solar_current REAL,
         solar_state INTEGER,
-        device_id TEXT
+        device_id TEXT,
+        dcdc_state INTEGER,
+        dcdc_input_voltage REAL,
+        dcdc_output_voltage REAL,
+        dcdc_output_current REAL
       );
     ''');
 
@@ -111,6 +115,21 @@ class AppDatabase {
     }
   }
 
+  /// Upgrades the schema to version 4: readings gain the telemetry of a
+  /// Victron DC-DC charger.
+  static Future<void> migrateToV4(Database db) async {
+    await db.execute('ALTER TABLE readings ADD COLUMN dcdc_state INTEGER;');
+    await db.execute(
+      'ALTER TABLE readings ADD COLUMN dcdc_input_voltage REAL;',
+    );
+    await db.execute(
+      'ALTER TABLE readings ADD COLUMN dcdc_output_voltage REAL;',
+    );
+    await db.execute(
+      'ALTER TABLE readings ADD COLUMN dcdc_output_current REAL;',
+    );
+  }
+
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await db.execute('ALTER TABLE readings ADD COLUMN solar_power REAL;');
@@ -123,6 +142,9 @@ class AppDatabase {
     }
     if (oldVersion < 3) {
       await migrateToV3(db, await _legacyDeviceIdResolver());
+    }
+    if (oldVersion < 4) {
+      await migrateToV4(db);
     }
   }
 

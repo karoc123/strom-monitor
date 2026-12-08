@@ -6,10 +6,20 @@ import 'package:intl/intl.dart';
 
 import '../../../../core/database/models/battery_reading.dart';
 import '../../data/daily_yield_aggregator.dart';
+import '../../data/dcdc_active_periods.dart';
 import '../../domain/time_window.dart';
 import '../providers/history_provider.dart';
 
 class HistoryChart extends StatelessWidget {
+  static const Color dcDcColor = Color(0xFF06B6D4);
+
+  /// Metrics whose chart highlights the periods of DC-DC charging.
+  static const _dcDcHighlightedMetrics = {
+    HistoryMetric.current,
+    HistoryMetric.power,
+    HistoryMetric.starterVoltage,
+  };
+
   final List<BatteryReading> readings;
   final HistoryMetric metric;
   final TimeWindow? timeWindow;
@@ -331,6 +341,9 @@ class HistoryChart extends StatelessWidget {
         case HistoryMetric.solarYield:
           val = r.solarYieldToday;
           break;
+        case HistoryMetric.starterVoltage:
+          val = r.dcDcInputVoltage;
+          break;
       }
 
       if (val == null) {
@@ -387,9 +400,16 @@ class HistoryChart extends StatelessWidget {
       case HistoryMetric.solarYield:
         lineColor = const Color(0xFF10B981);
         break;
+      case HistoryMetric.starterVoltage:
+        lineColor = dcDcColor;
+        break;
     }
 
-    return AspectRatio(
+    final dcDcPeriods = _dcDcHighlightedMetrics.contains(metric)
+        ? DcDcActivePeriods.compute(sortedReadings)
+        : const <DcDcActivePeriod>[];
+
+    final chart = AspectRatio(
       aspectRatio: 1.5,
       child: Padding(
         padding: const EdgeInsets.only(
@@ -404,6 +424,22 @@ class HistoryChart extends StatelessWidget {
             maxX: maxX,
             minY: yConfig.minY,
             maxY: yConfig.maxY,
+            rangeAnnotations: RangeAnnotations(
+              verticalRangeAnnotations: [
+                for (final period in dcDcPeriods)
+                  VerticalRangeAnnotation(
+                    x1: math.max(
+                      (period.startMs - baseTimestampMs) / 1000.0,
+                      minX,
+                    ),
+                    x2: math.min(
+                      (period.endMs - baseTimestampMs) / 1000.0,
+                      maxX,
+                    ),
+                    color: dcDcColor.withValues(alpha: 0.14),
+                  ),
+              ],
+            ),
             gridData: FlGridData(
               show: true,
               drawVerticalLine: true,
@@ -523,7 +559,7 @@ class HistoryChart extends StatelessWidget {
                     if (value < yConfig.minY || value > yConfig.maxY) {
                       return const SizedBox.shrink();
                     }
-                    final formatted = metric == HistoryMetric.voltage
+                    final formatted = _isVoltageMetric
                         ? value.toStringAsFixed(1)
                         : (value >= 1000
                               ? '${(value / 1000).toStringAsFixed(1)}k'
@@ -550,7 +586,7 @@ class HistoryChart extends StatelessWidget {
                     );
                     final timeStr = DateFormat('dd.MM HH:mm').format(dt);
                     final valFormatted = spot.y.toStringAsFixed(
-                      metric == HistoryMetric.voltage ? 2 : 1,
+                      _isVoltageMetric ? 2 : 1,
                     );
                     return LineTooltipItem(
                       '$valFormatted ${metric.unit}\n$timeStr',
@@ -592,6 +628,42 @@ class HistoryChart extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+
+    if (dcDcPeriods.isEmpty) return chart;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [chart, _buildDcDcLegend(theme)],
+    );
+  }
+
+  bool get _isVoltageMetric =>
+      metric == HistoryMetric.voltage || metric == HistoryMetric.starterVoltage;
+
+  Widget _buildDcDcLegend(ThemeData theme) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 14,
+            height: 10,
+            decoration: BoxDecoration(
+              color: dcDcColor.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            'DC-DC charging',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -650,6 +722,11 @@ class HistoryChart extends StatelessWidget {
         final span = maxY - minY;
         final interval = span > 400 ? 100.0 : (span > 150 ? 50.0 : 20.0);
         return (minY: minY, maxY: maxY, interval: interval);
+
+      case HistoryMetric.starterVoltage:
+        final minY = dataMin - 0.2;
+        final maxY = dataMax + 0.2;
+        return (minY: minY, maxY: maxY, interval: maxY - minY > 4 ? 1.0 : 0.5);
 
       case HistoryMetric.solarYield:
         final maxY = math.max(dataMax * 1.2, 100.0);

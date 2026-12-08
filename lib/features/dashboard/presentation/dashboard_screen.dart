@@ -8,6 +8,7 @@ import '../../settings/domain/app_settings.dart';
 import 'providers/live_telemetry_provider.dart';
 import 'widgets/bms_status_dialog.dart';
 import 'widgets/cell_voltage_card.dart';
+import 'widgets/dcdc_card.dart';
 import 'widgets/lifepo4_soc_dialog.dart';
 import 'widgets/metric_card.dart';
 import 'widgets/soc_gauge.dart';
@@ -68,7 +69,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final solarDataAsync = ref.watch(liveSolarTelemetryProvider);
     final settings = ref.watch(settingsProvider);
 
+    final dcDcDataAsync = ref.watch(liveDcDcTelemetryProvider);
+
     final snapshot = liveDataAsync.value;
+    final dcDcData =
+        dcDcDataAsync.value ??
+        ref.read(victronBleClientProvider).latestDcDcData;
     final solarData =
         solarDataAsync.value ?? ref.read(victronBleClientProvider).latestData;
 
@@ -388,6 +394,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                 deviceName: settings.victronDeviceName,
                 isConfigured: settings.hasVictronDevice,
               ),
+
+              // ==================== KACHEL 3: DC-DC CHARGER (VICTRON ORION) ==
+              if (settings.hasDcDcDevice) ...[
+                const SizedBox(height: 16),
+                DcDcCard(data: dcDcData, deviceName: settings.dcDcDeviceName),
+              ],
 
               const SizedBox(height: 32),
             ],

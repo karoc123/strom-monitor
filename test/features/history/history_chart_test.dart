@@ -187,4 +187,82 @@ void main() {
       },
     );
   });
+
+  group('HistoryChart DC-DC charger', () {
+    BatteryReading reading(int minute, int dcDcState) => BatteryReading(
+      timestamp: DateTime(2026, 8, 18, 12, minute).millisecondsSinceEpoch,
+      soc: 80,
+      voltage: 13.3,
+      current: 5.0,
+      power: 66.5,
+      dcDcState: dcDcState,
+      dcDcInputVoltage: 12.6 + dcDcState * 0.5,
+    );
+
+    final readings = [
+      reading(0, 0),
+      reading(5, 3),
+      reading(10, 3),
+      reading(15, 0),
+    ];
+
+    Future<void> pumpChart(
+      WidgetTester tester,
+      HistoryMetric metric,
+      List<BatteryReading> readings,
+    ) {
+      return tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: HistoryChart(readings: readings, metric: metric),
+            ),
+          ),
+        ),
+      );
+    }
+
+    LineChartData chartData(WidgetTester tester) =>
+        tester.widget<LineChart>(find.byType(LineChart)).data;
+
+    testWidgets('highlights charging periods in the current chart', (
+      tester,
+    ) async {
+      await pumpChart(tester, HistoryMetric.current, readings);
+
+      final annotations = chartData(tester)
+          .rangeAnnotations
+          .verticalRangeAnnotations;
+      expect(annotations.length, equals(1));
+      expect(annotations.single.x2 - annotations.single.x1, equals(300.0));
+      expect(find.text('DC-DC charging'), findsOneWidget);
+    });
+
+    testWidgets('renders the starter battery voltage', (tester) async {
+      await pumpChart(tester, HistoryMetric.starterVoltage, readings);
+
+      final spots = chartData(tester).lineBarsData.single.spots;
+      expect(spots.map((s) => s.y), equals([12.6, 14.1, 14.1, 12.6]));
+      expect(find.text('DC-DC charging'), findsOneWidget);
+    });
+
+    testWidgets('does not highlight the state of charge chart', (tester) async {
+      await pumpChart(tester, HistoryMetric.soc, readings);
+
+      expect(
+        chartData(tester).rangeAnnotations.verticalRangeAnnotations,
+        isEmpty,
+      );
+      expect(find.text('DC-DC charging'), findsNothing);
+    });
+
+    testWidgets('shows no legend without charging periods', (tester) async {
+      await pumpChart(tester, HistoryMetric.current, [
+        reading(0, 0),
+        reading(5, 0),
+      ]);
+
+      expect(find.text('DC-DC charging'), findsNothing);
+    });
+  });
 }

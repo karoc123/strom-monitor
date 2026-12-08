@@ -9,6 +9,9 @@ class SettingsRepository {
   static const String _keyVictronMac = 'victron_device_mac';
   static const String _keyVictronName = 'victron_device_name';
   static const String _keyVictronKey = 'victron_encryption_key';
+  static const String _keyDcDcMac = 'dcdc_device_mac';
+  static const String _keyDcDcName = 'dcdc_device_name';
+  static const String _keyDcDcKey = 'dcdc_encryption_key';
   static const String _keyBgInterval = 'bg_interval_minutes';
   static const String _keyFgWriteInterval = 'fg_write_interval_seconds';
   static const String _keyAutoPrune = 'auto_prune_days';
@@ -29,6 +32,9 @@ class SettingsRepository {
       victronDeviceMac: _prefs.getString(_keyVictronMac),
       victronDeviceName: _prefs.getString(_keyVictronName),
       victronEncryptionKey: _prefs.getString(_keyVictronKey),
+      dcDcDeviceMac: _prefs.getString(_keyDcDcMac),
+      dcDcDeviceName: _prefs.getString(_keyDcDcName),
+      dcDcEncryptionKey: _prefs.getString(_keyDcDcKey),
       backgroundIntervalMinutes: _prefs.getInt(_keyBgInterval) ?? 15,
       foregroundWriteIntervalSeconds: _prefs.getInt(_keyFgWriteInterval) ?? 60,
       autoPruneDays: _prefs.getInt(_keyAutoPrune) ?? 0,
@@ -62,6 +68,22 @@ class SettingsRepository {
     await _prefs.remove(_keyVictronMac);
     await _prefs.remove(_keyVictronName);
     await _prefs.remove(_keyVictronKey);
+  }
+
+  Future<void> saveDcDcDevice({
+    required String mac,
+    required String name,
+    required String encryptionKey,
+  }) async {
+    await _prefs.setString(_keyDcDcMac, mac);
+    await _prefs.setString(_keyDcDcName, name);
+    await _prefs.setString(_keyDcDcKey, encryptionKey);
+  }
+
+  Future<void> removeDcDcDevice() async {
+    await _prefs.remove(_keyDcDcMac);
+    await _prefs.remove(_keyDcDcName);
+    await _prefs.remove(_keyDcDcKey);
   }
 
   Future<void> saveBackgroundInterval(int minutes) async {

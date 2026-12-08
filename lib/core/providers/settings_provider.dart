@@ -53,6 +53,28 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(clearVictronDevice: true);
   }
 
+  Future<void> setDcDcDevice({
+    required String mac,
+    required String name,
+    required String encryptionKey,
+  }) async {
+    await _repository.saveDcDcDevice(
+      mac: mac,
+      name: name,
+      encryptionKey: encryptionKey,
+    );
+    state = state.copyWith(
+      dcDcDeviceMac: mac,
+      dcDcDeviceName: name,
+      dcDcEncryptionKey: encryptionKey,
+    );
+  }
+
+  Future<void> removeDcDcDevice() async {
+    await _repository.removeDcDcDevice();
+    state = state.copyWith(clearDcDcDevice: true);
+  }
+
   Future<void> setBackgroundInterval(int minutes) async {
     await _repository.saveBackgroundInterval(minutes);
     state = state.copyWith(backgroundIntervalMinutes: minutes);
